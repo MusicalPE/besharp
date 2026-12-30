@@ -6,7 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where,
-  onSnapshot, writeBatch, serverTimestamp, Timestamp, getDocs
+  onSnapshot, writeBatch, serverTimestamp, increment, Timestamp, getDocs
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const app = initializeApp(window.BESHARP_CONFIG);
@@ -14,8 +14,8 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 getRedirectResult(auth).catch(() => {});
 
-// 서버 시각은 '$now' 로 적어요.
-const toFs = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '$now' ? serverTimestamp() : v]));
+// 서버 시각은 '$now', 하나 더하기는 '$inc' 로 적어요. ('$inc'는 merge로 쓸 때만)
+const toFs = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '$now' ? serverTimestamp() : v === '$inc' ? increment(1) : v]));
 const fromFs = (d) => {
   const o = { id: d.id };
   for (const [k, v] of Object.entries(d.data())) o[k] = v instanceof Timestamp ? v.toMillis() : v;

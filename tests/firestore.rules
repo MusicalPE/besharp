@@ -9,10 +9,16 @@ service cloud.firestore {
     function term(t) { return get(/databases/$(db)/documents/terms/$(t)).data; }
     function keyNo(t, key) { return get(/databases/$(db)/documents/terms/$(t)/keys/$(key)).data.no; }
     function mine(t) { return get(/databases/$(db)/documents/terms/$(t)/sessions/$(request.auth.uid)).data; }
+    function door(t, key) { return get(/databases/$(db)/documents/terms/$(t)/doors/$(key)).data; }
+    function pin(t, no) { return get(/databases/$(db)/documents/terms/$(t)/pins/$(string(no))).data.pin; }
+    function tried(t, no) { return get(/databases/$(db)/documents/terms/$(t)/tries/$(string(no))).data; }
+    function valid(t, s) {
+      return term(t).status == 'open'
+        && (('key' in s && keyNo(t, s.key) == s.no)
+          || ('door' in s && s.no in door(t, s.door).nums && pin(t, s.no) == s.pin));
+    }
     function kid(t) {
-      return request.auth != null
-        && term(t).status == 'open'
-        && keyNo(t, mine(t).key) == mine(t).no;
+      return request.auth != null && valid(t, mine(t));
     }
 
     match /{path=**} {
@@ -24,13 +30,49 @@ service cloud.firestore {
       match /sessions/{uid} {
         allow get, delete: if request.auth != null && request.auth.uid == uid;
         allow create, update: if request.auth != null && request.auth.uid == uid
-          && request.resource.data.keys().hasOnly(['no', 'key', 'at'])
           && request.resource.data.no is int
-          && request.resource.data.key is string
-          && request.resource.data.key.matches('^[A-Za-z0-9]{16,40}$')
           && request.resource.data.at == request.time
-          && term(t).status == 'open'
-          && keyNo(t, request.resource.data.key) == request.resource.data.no;
+          && ((request.resource.data.keys().hasOnly(['no', 'key', 'at'])
+              && request.resource.data.key is string
+              && request.resource.data.key.matches('^[A-Za-z0-9]{16,40}$'))
+            || (request.resource.data.keys().hasOnly(['no', 'door', 'pin', 'at'])
+              && request.resource.data.door is string
+              && request.resource.data.door.matches('^[A-Za-z0-9]{16,40}$')
+              && tried(t, request.resource.data.no).uid == uid
+              && tried(t, request.resource.data.no).door == request.resource.data.door
+              && tried(t, request.resource.data.no).pin == request.resource.data.pin))
+          && valid(t, request.resource.data);
+      }
+      match /doors/{key} {
+        allow get: if request.auth != null && term(t).status == 'open';
+      }
+      match /tries/{no} {
+        function guess() {
+          return request.auth != null
+            && request.resource.data.keys().hasOnly(['uid', 'pin', 'door', 'n', 'at'])
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.at == request.time
+            && request.resource.data.pin is string
+            && request.resource.data.pin.matches('^[0-9]{4}$')
+            && request.resource.data.door is string
+            && request.resource.data.door.matches('^[A-Za-z0-9]{16,40}$')
+            && no.matches('^[1-9][0-9]?$')
+            && term(t).status == 'open'
+            && int(no) in door(t, request.resource.data.door).nums;
+        }
+        allow create: if guess() && request.resource.data.n == 1;
+        allow update: if guess()
+          && ((resource.data.n < 5 && request.resource.data.n == resource.data.n + 1)
+            || (resource.data.at < request.time - duration.value(10, 'm') && request.resource.data.n == 1));
+        allow delete: if kid(t) && no == string(mine(t).no);
+      }
+      match /pins/{no} {
+        allow update: if kid(t) && 'door' in mine(t)
+          && no == string(mine(t).no)
+          && request.resource.data.keys().hasOnly(['no', 'pin'])
+          && request.resource.data.no == mine(t).no
+          && request.resource.data.pin is string
+          && request.resource.data.pin.matches('^[0-9]{4}$');
       }
       match /notices/{day} {
         allow get: if kid(t);

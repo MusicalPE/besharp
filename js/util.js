@@ -1,5 +1,5 @@
 // 반올림! 함께 쓰는 도구
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -9,6 +9,13 @@ export const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Se
 export const dayText = (d) => { const [y, m, n] = d.split('-').map(Number); return `${m}월 ${n}일 ${'일월화수목금토'[new Date(Date.UTC(y, m - 1, n)).getUTCDay()]}요일`; };
 
 export const token = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; let s = ''; while (s.length < 20) { const [n] = crypto.getRandomValues(new Uint8Array(1)); if (n < a.length * 4) s += a[n % a.length]; } return s; };
+
+// 비밀번호 네 자리. 쉬운 번호는 쓰지 않아요
+export const easyPin = (p) => /^(\d)\1{3}$/.test(p) || '01234567890'.includes(p) || '09876543210'.includes(p);
+export const newPin = () => { for (;;) { const [n] = crypto.getRandomValues(new Uint16Array(1)); const p = String(n % 10000).padStart(4, '0'); if (n < 60000 && !easyPin(p)) return p; } };
+// 이름을 교실 태블릿에 옮기는 글자: 주소의 # 뒤에 들어가서 서버로 가지 않아요
+export const packNames = (o) => btoa(String.fromCharCode(...new TextEncoder().encode(Object.entries(o).map(([n, v]) => n + ' ' + v).join('\n')))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const openNames = (t) => Object.fromEntries(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))).split('\n').map((l) => l.match(/^(\d{1,2}) (.{1,20})$/)).filter(Boolean).map((m) => [m[1], m[2]]));
 
 // 이 기기에만 남는 값
 export const local = {
@@ -35,8 +42,8 @@ export function dialog(html) {
 }
 export const ask = async (title, text, yes) => (await dialog(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="acts end"><button class="btn no" value="">그만두기</button><button class="btn" value="y">${esc(yes)}</button></div>`)) === 'y';
 
-export function qrSvg(text) {
-  const q = window.qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = '';
+export function qrSvg(text, level = 'M') {
+  const q = window.qrcode(0, level); q.addData(text); q.make(); const n = q.getModuleCount(); let d = '';
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`;
   return `<svg class="qr" viewBox="0 0 ${n + 8} ${n + 8}" role="img" aria-label="들어가기 QR" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#1D2D35"/></svg>`;
 }

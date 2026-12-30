@@ -6,11 +6,12 @@ const DB = new Map(); const subs = new Set();
 let user = null; let authCb = null;
 const deny = () => { const e = new Error('permission-denied'); e.code = 'permission-denied'; return e; };
 const teacher = () => user && !user.anon;
-const sess = (t) => {
-  if (!user) return null;
-  const s = DB.get(`terms/${t}/sessions/${user.uid}`); const k = s && DB.get(`terms/${t}/keys/${s.key}`);
-  return s && k && k.no === s.no && DB.get('terms/' + t)?.status === 'open' ? s : null;
+const good = (t, s) => { // 개인 QR의 열쇠가 맞거나, 우리 반 QR과 비밀번호가 맞거나
+  if (!s || DB.get('terms/' + t)?.status !== 'open') return false;
+  if (s.key) return DB.get(`terms/${t}/keys/${s.key}`)?.no === s.no;
+  return !!DB.get(`terms/${t}/doors/${s.door}`)?.nums.includes(s.no) && DB.get(`terms/${t}/pins/${s.no}`)?.pin === s.pin;
 };
+const sess = (t) => { const s = user && DB.get(`terms/${t}/sessions/${user.uid}`); return good(t, s) ? s : null; };
 function can(op, path, data) {
   if (teacher()) return true;
   if (!user) return false;
@@ -20,9 +21,18 @@ function can(op, path, data) {
   if (p.length === 2) return op === 'get' && !!me;
   if (p[2] === 'sessions' && p[3] === user.uid) {
     if (op !== 'write') return true;
-    const k = DB.get(`terms/${p[1]}/keys/${data.key}`);
-    return !!k && k.no === data.no && DB.get('terms/' + p[1])?.status === 'open';
+    if (!good(p[1], data)) return false;
+    const y = DB.get(`terms/${p[1]}/tries/${data.no}`);
+    return !!data.key || (!!y && y.uid === user.uid && y.pin === data.pin && y.door === data.door);
   }
+  if (p[2] === 'doors') return op === 'get' && DB.get('terms/' + p[1])?.status === 'open';
+  if (p[2] === 'tries') {
+    if (op === 'del') return !!me && String(me.no) === p[3];
+    if (op !== 'write' || data.uid !== user.uid || !/^\d{4}$/.test(data.pin) || !DB.get(`terms/${p[1]}/doors/${data.door}`)?.nums.includes(+p[3])) return false;
+    const y = DB.get(path); const n = data.n === '$inc' ? (y?.n || 0) + 1 : data.n;
+    return y ? (y.n < 5 && n === y.n + 1) || (Date.now() - y.at > 600000 && n === 1) : n === 1;
+  }
+  if (p[2] === 'pins') return op === 'write' && !!me?.door && String(me.no) === p[3] && data.no === me.no && /^\d{4}$/.test(data.pin);
   if (p[2] === 'notices') return !!me && op === 'get';
   if (p[2] === 'checks') return !!me && op !== 'del' && p[3].endsWith('_' + me.no) && (!data || data.no === me.no);
   return false;
@@ -31,7 +41,7 @@ const guard = (...a) => { if (!can(...a)) throw deny(); };
 const out = (path) => (DB.has(path) ? { id: path.split('/').pop(), ...DB.get(path) } : null);
 const rows = (col, eq) => [...DB.keys()].filter((k) => k.startsWith(col + '/') && !k.slice(col.length + 1).includes('/')).map(out).filter((d) => !eq || d[eq[0]] === eq[1]);
 const fire = () => subs.forEach((f) => f());
-const put = (path, data, merge) => DB.set(path, { ...(merge ? DB.get(path) : {}), ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === '$now' ? Date.now() : v])) });
+const put = (path, data, merge) => DB.set(path, { ...(merge ? DB.get(path) : {}), ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === '$now' ? Date.now() : v === '$inc' ? ((merge && DB.get(path)?.[k]) || 0) + 1 : v])) });
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const go = (u) => { user = u; setTimeout(() => authCb && authCb(u), 5); };
 const sub = (f) => { subs.add(f); setTimeout(f, 5); return () => subs.delete(f); };
@@ -54,7 +64,9 @@ export const S = {
 export function seed() {
   put('meta/app', { active: '1' });
   put('terms/1', { no: 1, year: 2027, status: 'open', theme: 'b' });
+  put('terms/1/doors/democlass00000000000', { nums: Array.from({ length: 20 }, (_, i) => i + 1) });
   for (let n = 1; n <= 20; n++) {
+    put('terms/1/pins/' + n, { no: n, pin: String(2700 + n) });
     const key = 'demo' + String(n).padStart(16, '0');
     put('terms/1/students/' + n, { no: n, key }); put('terms/1/keys/' + key, { no: n });
     if (![3, 8, 14, 19].includes(n)) put(`terms/1/checks/${today()}_${n}`, { no: n, date: today(), hw: true, memo: n % 2 === 0 });
