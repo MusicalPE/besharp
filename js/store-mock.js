@@ -35,13 +35,20 @@ function can(op, path, data) {
   }
   if (p[2] === 'pins') return op === 'write' && !!me?.door && String(me.no) === p[3] && data.no === me.no && /^\d{4}$/.test(data.pin);
   if (p[2] === 'money' || p[2] === 'jobs') return !!me && op === 'get';
+  if (p[2] === 'asks') {
+    if (!me || String(me.no) !== p[3]) return false;
+    if (op !== 'write') return true;
+    return Object.keys(data).every((k) => ['no', 'kind', 'amount', 'days', 'dep', 'status', 'at'].includes(k)) && data.no === me.no && data.status === 'ask' && ['save', 'break'].includes(data.kind) && Number.isInteger(data.amount) && data.amount >= 0 && data.amount <= 99999 && Number.isInteger(data.days) && data.days >= 0 && data.days <= 200 && typeof data.dep === 'string' && data.dep.length <= 40;
+  }
+  if (p[2] === 'credit') return !!me && op === 'get' && String(me.no) === p[3];
+  if (p[2] === 'creditlog' || p[2] === 'deposits') return !!me && op === 'get' && DB.get(path)?.no === me.no;
   if (p[2] === 'wallets') return !!me && op === 'get' && String(me.no) === p[3];
   if (p[2] === 'ledger') return !!me && op === 'get' && DB.get(path)?.no === me.no;
   if (p[2] === 'notices') return !!me && op === 'get';
   if (p[2] === 'checks') return !!me && op !== 'del' && p[3].endsWith('_' + me.no) && (!data || data.no === me.no);
   return false;
 }
-const canList = (col, eq) => { if (teacher()) return true; const p = col.split('/'); const me = sess(p[1]); return !!me && (p[2] === 'jobs' || (p[2] === 'ledger' && eq?.[0] === 'no' && eq[1] === me.no)); };
+const canList = (col, eq) => { if (teacher()) return true; const p = col.split('/'); const me = sess(p[1]); return !!me && (p[2] === 'jobs' || (['ledger', 'creditlog', 'deposits'].includes(p[2]) && eq?.[0] === 'no' && eq[1] === me.no)); };
 const guard = (...a) => { if (!can(...a)) throw deny(); };
 const out = (path) => (DB.has(path) ? { id: path.split('/').pop(), ...DB.get(path) } : null);
 const rows = (col, eq) => [...DB.keys()].filter((k) => k.startsWith(col + '/') && !k.slice(col.length + 1).includes('/')).map(out).filter((d) => !eq || d[eq[0]] === eq[1]);
@@ -80,5 +87,7 @@ export function seed(count = 20) {
   jobs.forEach((j, i) => put('terms/1/jobs/j' + String(i).padStart(2, '0'), { ...j, order: i }));
   const pay = jobs.filter((j) => !j.kind).flatMap((j) => j.who.map((no) => ({ no, job: j.name, ...slip(j.pay, 1, RULE, { 환경세: no % 4 ? 10 : 6 }) }))).sort((a, b) => a.no - b.no);
   payOps('1', '2027-02-2', '2월 2차', pay, RULE.unit).forEach(([p, d, m]) => put(p, d, m));
+  for (let n = 1; n <= count; n++) { const s = [56, 63, 48, 71][n % 4]; put('terms/1/credit/' + n, { no: n, score: s }); put('terms/1/creditlog/a_' + n, { no: n, d: s - 50, why: '2월에 모은 점수', at: Date.now() }); }
+  if (count > 2) { put('terms/1/deposits/d1_2', { no: 2, amount: 50, days: 14, rate: 4, interest: 2, start: '2027-02-15', due: today(), status: 'on' }); put('terms/1/asks/3', { no: 3, kind: 'save', amount: 60, days: 28, dep: '', status: 'ask', at: Date.now() }); }
   put('terms/1/notices/' + today(), { text: '1. 수학 익힘책 42~43쪽\n2. 내일 체육 있음, 줄넘기 가져오기\n3. 현장체험학습 안내장 드리기', at: Date.now() });
 }

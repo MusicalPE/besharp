@@ -1,9 +1,10 @@
 // 반올림! 교사판
 import { $, $$, esc, today, dayText, token, newPin, packNames, names, toast, oops, ask, dialog, qrSvg, frame, themeCard, logoCard, soon, setTheme, ITEMS, VERSION } from './util.js';
 import { econTeacher } from './econ.js';
+import { bankTeacher } from './bank.js';
 
 const TABS = [['ok', '승인함', '아이들 기록을\n기다리고 있어요'], ['chagok', '차곡!', '오늘 수업을\n남겨 볼까요?'], ['today', '오늘', ''], ['msg', '쪽지', '학부모와\n주고받는 쪽지'], ['all', '전체', '우리 반\n모든 메뉴']];
-const SUB = { jobs: '함께 꾸리는\n우리 반 직업', pay: '수고한 만큼\n받는 월급날', roster: '우리 반\n명단과 QR', terms: '한 해에\n한 기수씩', set: '우리 반\n색과 정보' };
+const SUB = { credit: '차근차근 쌓는\n신용 점수', bank: '맡기고 기다리면\n자라는 돈', jobs: '함께 꾸리는\n우리 반 직업', pay: '수고한 만큼\n받는 월급날', roster: '우리 반\n명단과 QR', terms: '한 해에\n한 기수씩', set: '우리 반\n색과 정보' };
 export const link = (t, s) => `${location.origin}${location.pathname}${location.search}#/s/${t}/${s.no}/${s.key}`;
 const newKids = (t, from, to) => { const ops = []; for (let n = from; n <= to; n++) { const key = token(); ops.push([`terms/${t}/students/${n}`, { no: n, key }], [`terms/${t}/keys/${key}`, { no: n }]); } return ops; };
 export const doorLink = (t, key, nm) => `${location.origin}${location.pathname}${location.search}#/c/${t}/${key}${nm ? '/' + packNames(nm) : ''}`;
@@ -11,7 +12,7 @@ const num = (v, max) => { const n = Math.floor(Number(v)); return n >= 1 && n <=
 
 export async function teacher(S, meta) {
   const main = $('#main'); const out = async () => { clearInterval(timer); offs.forEach((f) => f()); await S.signOut(); };
-  let timer = 0; let offs = []; let T = meta?.active; let term = null; let terms = []; let kids = []; let checks = []; let pins = {}; let door = null; let notice; let draft = null; let econ;
+  let timer = 0; let offs = []; let T = meta?.active; let term = null; let terms = []; let kids = []; let checks = []; let pins = {}; let door = null; let notice; let draft = null; let econ; let bank;
   let day = today(); let tab = 'today'; let item = 'hw';
 
   if (!T) return setup();
@@ -40,7 +41,8 @@ export async function teacher(S, meta) {
     if (!timer) timer = setInterval(() => { if (today() !== day && draft === null) { day = today(); start(); } }, 30000);
     const b = 'terms/' + T; const err = (e) => oops(e);
     econ = econTeacher(S, T, { main, go, kids: () => kids, draw: (f) => { if (tab === 'jobs' || tab === 'pay') draw(f); } });
-    offs = [...econ.offs,
+    bank = bankTeacher(S, T, { main, econ, kids: () => kids, draw: (f) => { if (['ok', 'credit', 'bank'].includes(tab)) draw(f); badge(); } });
+    offs = [...econ.offs, ...bank.offs,
       S.watch('terms', null, (r) => { terms = r.sort((x, y) => y.no - x.no); term = r.find((t) => t.id === T); setTheme(term?.theme); draw(); }, err),
       S.watch(b + '/students', null, (r) => { kids = r.sort((x, y) => x.no - y.no); draw(); }, err),
       S.watch(b + '/pins', null, (r) => { pins = Object.fromEntries(r.map((p) => [p.no, p.pin])); draw(); }, err),
@@ -50,14 +52,16 @@ export async function teacher(S, meta) {
     ];
   }
 
+  // 승인함에 기다리는 수
+  function badge() { const x = $('#tab [data-k=ok]'); const n = bank?.count() || 0; if (!x) return; if (n) { x.dataset.n = n; x.setAttribute('aria-label', `승인함 ${n}건`); } else { delete x.dataset.n; x.removeAttribute('aria-label'); } }
   function go(k) { tab = k; scrollTo(0, 0); draw(true); }
   function draw(force) {
     if (!term) return;
     // 글을 쓰는 중에는 화면을 새로 그리지 않아요
     const a = document.activeElement; if (!force && a && main.contains(a) && /INPUT|TEXTAREA/.test(a.tagName)) return;
     const cur = TABS.find((t) => t[0] === tab);
-    frame({ role: 't', who: `${term.no}기 선생님`, tabs: TABS, tab: SUB[tab] ? 'all' : tab, title: SUB[tab] || (tab === 'today' ? dayText(day) : cur[2]), onTab: go, out });
-    ({ today: vToday, all: vAll, roster: vRoster, terms: vTerms, set: vSet, jobs: econ.vJobs, pay: econ.vPay }[tab] || (() => { main.innerHTML = soon(cur[1]); }))();
+    frame({ role: 't', who: `${term.no}기 선생님`, tabs: TABS, tab: SUB[tab] ? 'all' : tab, title: SUB[tab] || (tab === 'today' ? dayText(day) : cur[2]), onTab: go, out }); badge();
+    ({ today: vToday, all: vAll, roster: vRoster, terms: vTerms, set: vSet, jobs: econ.vJobs, pay: econ.vPay, ok: bank.vOk, credit: bank.vCredit, bank: bank.vBank }[tab] || (() => { main.innerHTML = soon(cur[1]); }))();
   }
 
   function vToday() {
@@ -76,7 +80,7 @@ export async function teacher(S, meta) {
     };
   }
   function vAll() {
-    main.innerHTML = `<div class="card"><h2>우리 반 살림</h2><div class="menu"><button data-go="jobs">직업</button><button data-go="pay">월급</button></div></div><div class="card"><h2>우리 반 준비</h2><div class="menu"><button data-go="roster">명단과 QR</button><button data-go="terms">기수</button><button data-go="set">색상 테마</button><button id="bye">나가기</button></div></div><div class="card"><h2>곧 열리는 메뉴</h2><p class="mut" style="margin-top:8px">은행, 신용등급, 장터, 도서관, 반올림픽, 명당!, 7942를 차례로 이어요.</p></div>`;
+    main.innerHTML = `<div class="card"><h2>우리 반 살림</h2><div class="menu"><button data-go="jobs">직업</button><button data-go="pay">월급</button><button data-go="credit">신용 점수</button><button data-go="bank">은행</button></div></div><div class="card"><h2>우리 반 준비</h2><div class="menu"><button data-go="roster">명단과 QR</button><button data-go="terms">기수</button><button data-go="set">색상 테마</button><button id="bye">나가기</button></div></div><div class="card"><h2>곧 열리는 메뉴</h2><p class="mut" style="margin-top:8px">장터, 도서관, 반올림픽, 명당!, 7942를 차례로 이어요.</p></div>`;
     $$('[data-go]', main).forEach((b) => { b.onclick = () => go(b.dataset.go); }); $('#bye').onclick = out;
   }
   function vRoster() {

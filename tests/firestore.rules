@@ -83,6 +83,29 @@ service cloud.firestore {
       match /wallets/{no} {
         allow get: if kid(t) && no == string(mine(t).no);
       }
+      match /credit/{no} {
+        allow get: if kid(t) && no == string(mine(t).no);
+      }
+      match /creditlog/{id} {
+        allow read: if kid(t) && resource.data.no == mine(t).no;
+      }
+      match /deposits/{id} {
+        allow read: if kid(t) && resource.data.no == mine(t).no;
+      }
+      match /asks/{no} {
+        allow get, delete: if kid(t) && no == string(mine(t).no);
+        allow create, update: if kid(t) && no == string(mine(t).no)
+          && request.resource.data.keys().hasOnly(['no', 'kind', 'amount', 'days', 'dep', 'status', 'at'])
+          && request.resource.data.no == mine(t).no
+          && request.resource.data.status == 'ask'
+          && request.resource.data.kind in ['save', 'break']
+          && request.resource.data.amount is int
+          && request.resource.data.amount >= 0 && request.resource.data.amount <= 99999
+          && request.resource.data.days is int
+          && request.resource.data.days >= 0 && request.resource.data.days <= 200
+          && request.resource.data.dep is string && request.resource.data.dep.size() <= 40
+          && request.resource.data.at == request.time;
+      }
       match /ledger/{id} {
         allow read: if kid(t) && resource.data.no == mine(t).no;
       }

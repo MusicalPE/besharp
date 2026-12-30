@@ -119,6 +119,15 @@ dialog p{margin:8px 0}dialog .qr{display:block;width:min(100%,300px);margin:10px
 .seg.plan{margin:12px 0}.seg.plan button{font-size:14px;line-height:1.3;padding:6px}.seg.wide2{width:100%;margin:4px 0}.job .acts{margin-top:10px;flex-wrap:wrap}
 .tune{margin-top:10px;display:grid;gap:8px}.tune label{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}.tune input{width:100px;padding:8px 12px;background:var(--card)}
 .fee{display:grid;grid-template-columns:1fr 100px;gap:10px}
+/* 신용 점수와 은행 */
+.tab button[data-n]::after{content:attr(data-n);position:absolute;top:2px;left:calc(50% + 8px);min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--ink);color:var(--card);font-size:12px;line-height:20px;text-align:center}
+.ask{padding:14px 0;border-bottom:1px solid var(--line)}.ask:last-child{border:0;padding-bottom:0}.ask .end{margin-top:8px}
+.nums.cr button{min-height:58px}.nums.cr .v1{border:1.5px solid var(--pri);background:var(--soft);color:var(--pri)}.nums.cr .v0{border:1.5px solid var(--line);background:var(--sub)}.nums.cr button:disabled{cursor:default}
+.btn.sm{min-height:44px;padding:0 13px;font-size:15px}
+.half{grid-template-columns:1fr 1fr}
+.rate{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;align-items:center;margin-top:14px}.rate label{display:flex;align-items:center;gap:6px;margin:0}.rate input{padding:8px 10px;margin:0!important}.rate.see>:nth-child(n+4){padding-top:8px;border-top:1px solid var(--line);margin-right:-8px}
+.meter{height:12px;border-radius:6px;background:var(--sub);overflow:hidden;margin:6px 0 8px}.meter i{display:block;height:100%;background:var(--fig)}
+.note2{background:var(--soft);border-radius:12px;padding:12px 14px;margin:12px 0}.note2 p{margin:2px 0 8px}
 #print-area{display:none}
 @media print{
 body{background:#fff;padding:0!important}body>*:not(#print-area){display:none!important}

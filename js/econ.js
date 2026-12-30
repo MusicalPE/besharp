@@ -166,7 +166,7 @@ export function econTeacher(S, T, { main, kids, draw, go }) {
   }
   // 명단에서 뺀 번호는 직업과 차례에서도 빼요
   const drop = (no) => (jobs || []).filter((j) => j.who.includes(no)).map((j) => [`${b}/jobs/${j.id}`, { who: j.who.filter((n) => n !== no) }, true]);
-  return { offs, vJobs, vPay, drop };
+  return { offs, vJobs, vPay, drop, state: () => ({ rule, wallets }) };
 }
 
 // 학생: 내 통장
@@ -181,5 +181,5 @@ export function econKid(S, T, no, { main, draw, lost }) {
       <div class="card"><h2>내 직업</h2>${mine.length ? mine.map((j) => `<div class="myjob"><div class="row"><b>${esc(j.name)}</b><span>${won(j.pay)} ${esc(rule.unit)}</span></div><p class="memo2">${esc(j.duty)}</p></div>`).join('') : '<p class="mut">아직 맡은 직업이 없어요.</p>'}</div>${pt.length ? `<div class="card"><h2>돌아가며 하는 일</h2><div class="list">${pt.map((j) => `<div class="row"><span><b>${esc(j.name)}</b><br><span class="mut">한 번 ${won(j.pay)} ${esc(rule.unit)}</span></span><span class="${turnOf(j).includes(no) ? 'tag' : 'mut'}">${turnOf(j).includes(no) ? '내 차례' : `이번 차례 ${turnOf(j).join(', ')}번`}</span></div>`).join('')}</div></div>` : ''}</div>
       <div>${l ? `<div class="card"><h2>${esc(l.title)} 명세서</h2><p class="mut">${esc(l.job)}</p>${lineRows(open(l.slip), rule.unit)}</div>` : ''}<div class="card"><h2>들어오고 나간 돈</h2>${led.length ? `<div class="list">${led.slice(0, 50).map((x) => `<div class="row"><span>${esc(x.title)}</span><b>${x.amount < 0 ? '' : '+'}${won(x.amount)}</b></div>`).join('')}</div>` : '<p class="mut">첫 월급을 기다리고 있어요.</p>'}</div></div>`;
   }
-  return { offs, view };
+  return { offs, view, state: () => ({ rule, bal }) };
 }
