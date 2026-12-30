@@ -1,0 +1,63 @@
+// 둘러보기·시험용 저장소 (?demo) — 서버에 아무것도 보내지 않아요. 새로고침하면 처음으로 돌아가요.
+// 파이어스토어 규칙과 같은 순서로 막아서, 화면이 허락받지 않은 자료를 부르면 여기서도 오류가 나요.
+import { today } from './util.js';
+
+const DB = new Map(); const subs = new Set();
+let user = null; let authCb = null;
+const deny = () => { const e = new Error('permission-denied'); e.code = 'permission-denied'; return e; };
+const teacher = () => user && !user.anon;
+const sess = (t) => {
+  if (!user) return null;
+  const s = DB.get(`terms/${t}/sessions/${user.uid}`); const k = s && DB.get(`terms/${t}/keys/${s.key}`);
+  return s && k && k.no === s.no && DB.get('terms/' + t)?.status === 'open' ? s : null;
+};
+function can(op, path, data) {
+  if (teacher()) return true;
+  if (!user) return false;
+  const p = path.split('/');
+  if (p[0] !== 'terms') return false;
+  const me = sess(p[1]);
+  if (p.length === 2) return op === 'get' && !!me;
+  if (p[2] === 'sessions' && p[3] === user.uid) {
+    if (op !== 'write') return true;
+    const k = DB.get(`terms/${p[1]}/keys/${data.key}`);
+    return !!k && k.no === data.no && DB.get('terms/' + p[1])?.status === 'open';
+  }
+  if (p[2] === 'notices') return !!me && op === 'get';
+  if (p[2] === 'checks') return !!me && op !== 'del' && p[3].endsWith('_' + me.no) && (!data || data.no === me.no);
+  return false;
+}
+const guard = (...a) => { if (!can(...a)) throw deny(); };
+const out = (path) => (DB.has(path) ? { id: path.split('/').pop(), ...DB.get(path) } : null);
+const rows = (col, eq) => [...DB.keys()].filter((k) => k.startsWith(col + '/') && !k.slice(col.length + 1).includes('/')).map(out).filter((d) => !eq || d[eq[0]] === eq[1]);
+const fire = () => subs.forEach((f) => f());
+const put = (path, data, merge) => DB.set(path, { ...(merge ? DB.get(path) : {}), ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === '$now' ? Date.now() : v])) });
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const go = (u) => { user = u; setTimeout(() => authCb && authCb(u), 5); };
+const sub = (f) => { subs.add(f); setTimeout(f, 5); return () => subs.delete(f); };
+
+export const S = {
+  demo: true,
+  onAuth(cb) { authCb = cb; setTimeout(() => cb(user), 5); },
+  async google() { go({ uid: 'teacher', anon: false }); },
+  async anon() { go({ uid: 'kid', anon: true }); },
+  async signOut() { go(null); },
+  async get(path) { await tick(); guard('get', path); return out(path); },
+  async list(col, eq) { await tick(); if (!teacher()) throw deny(); return rows(col, eq); },
+  async set(path, data, merge) { await tick(); guard('write', path, data); put(path, data, merge); fire(); },
+  async del(path) { await tick(); guard('del', path); DB.delete(path); fire(); },
+  watch(col, eq, cb, err) { return sub(() => (teacher() ? cb(rows(col, eq)) : err && err(deny()))); },
+  watchDoc(path, cb, err) { return sub(() => (can('get', path) ? cb(out(path)) : err && err(deny()))); },
+  async batch(ops) { await tick(); if (!teacher()) throw deny(); ops.forEach(([p, d]) => (d ? put(p, d) : DB.delete(p))); fire(); }
+};
+
+export function seed() {
+  put('meta/app', { active: '1' });
+  put('terms/1', { no: 1, year: 2027, status: 'open', theme: 'b' });
+  for (let n = 1; n <= 20; n++) {
+    const key = 'demo' + String(n).padStart(16, '0');
+    put('terms/1/students/' + n, { no: n, key }); put('terms/1/keys/' + key, { no: n });
+    if (![3, 8, 14, 19].includes(n)) put(`terms/1/checks/${today()}_${n}`, { no: n, date: today(), hw: true, memo: n % 2 === 0 });
+  }
+  put('terms/1/notices/' + today(), { text: '1. 수학 익힘책 42~43쪽\n2. 내일 체육 있음, 줄넘기 가져오기\n3. 현장체험학습 안내장 드리기', at: Date.now() });
+}

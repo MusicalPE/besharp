@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function teacher() {
+      return request.auth != null
+        && request.auth.token.email == '선생님이메일@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    function term(t) { return get(/databases/$(db)/documents/terms/$(t)).data; }
+    function keyNo(t, key) { return get(/databases/$(db)/documents/terms/$(t)/keys/$(key)).data.no; }
+    function mine(t) { return get(/databases/$(db)/documents/terms/$(t)/sessions/$(request.auth.uid)).data; }
+    function kid(t) {
+      return request.auth != null
+        && term(t).status == 'open'
+        && keyNo(t, mine(t).key) == mine(t).no;
+    }
+
+    match /{path=**} {
+      allow read, write: if teacher();
+    }
+    match /terms/{t} {
+      allow get: if kid(t);
+
+      match /sessions/{uid} {
+        allow get, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['no', 'key', 'at'])
+          && request.resource.data.no is int
+          && request.resource.data.key is string
+          && request.resource.data.key.matches('^[A-Za-z0-9]{16,40}$')
+          && request.resource.data.at == request.time
+          && term(t).status == 'open'
+          && keyNo(t, request.resource.data.key) == request.resource.data.no;
+      }
+      match /notices/{day} {
+        allow get: if kid(t);
+      }
+      match /checks/{id} {
+        allow get: if kid(t) && id.split('_')[1] == string(mine(t).no);
+        allow create, update: if kid(t)
+          && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{1,2}$')
+          && id.split('_')[1] == string(mine(t).no)
+          && request.resource.data.no == mine(t).no
+          && request.resource.data.date == id.split('_')[0]
+          && request.resource.data.keys().hasOnly(['no', 'date', 'hw', 'paper', 'brush', 'memo'])
+          && request.resource.data.get('hw', false) is bool
+          && request.resource.data.get('paper', false) is bool
+          && request.resource.data.get('brush', false) is bool
+          && request.resource.data.get('memo', false) is bool;
+      }
+    }
+  }
+}
