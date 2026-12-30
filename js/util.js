@@ -1,5 +1,5 @@
 // 반올림! 함께 쓰는 도구
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,6 +41,13 @@ export function dialog(html) {
   });
 }
 export const ask = async (title, text, yes) => (await dialog(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="acts end"><button class="btn no" value="">그만두기</button><button class="btn" value="y">${esc(yes)}</button></div>`)) === 'y';
+
+// 적어 넣는 창: 보내기를 누르면 submit(창)
+export function modal(html, submit) {
+  const w = document.createElement('dialog'); w.innerHTML = `<form>${html}</form>`; document.body.append(w);
+  w.addEventListener('close', () => w.remove()); $$('.shut', w).forEach((x) => { x.onclick = () => w.close(); });
+  $('form', w).onsubmit = (e) => { e.preventDefault(); submit(w); }; w.showModal(); return w;
+}
 
 export function qrSvg(text, level = 'M') {
   const q = window.qrcode(0, level); q.addData(text); q.make(); const n = q.getModuleCount(); let d = '';

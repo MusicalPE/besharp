@@ -2,6 +2,7 @@
 import { $, $$, esc, today, dayText, local, toast, oops, dialog, easyPin, frame, themeCard, logoCard, soon, setTheme, ITEMS, VERSION } from './util.js';
 import { econKid } from './econ.js';
 import { bankKid } from './bank.js';
+import { recKid } from './record.js';
 
 const TABS = [['olym', '반올림픽', '이번 주도\n꾸준히 달리는 중'], ['lib', '도서관', '한 권씩\n높아지는 책탑'], ['today', '오늘', ''], ['shop', '살림', '차곡차곡\n쌓이는 내 통장'], ['chagok', '차곡!', '우리 반 이야기가\n차곡차곡']];
 const IDLE = 3 * 60 * 1000;
@@ -14,10 +15,10 @@ export function student(S, { term: T, no, pin, leave }) {
   let last = Date.now(); const busy = () => { last = Date.now(); };
   const lost = (e) => { if (!dead) { console.warn(e); end(bye || '다시 들어와 주세요.'); } };
 
-  let econ; let bank;
+  let econ; let bank; let rec;
   function listen() {
-    offs.forEach((f) => f()); econ = econKid(S, T, no, { main, lost, draw: () => { if (tab === 'shop') draw(); } }); bank = bankKid(S, T, no, { main, lost, econ, draw: () => { if (tab === 'shop') draw(); } });
-    offs = [...econ.offs, ...bank.offs,
+    offs.forEach((f) => f()); rec = recKid(S, T, no, { main, lost, draw: () => { if (['olym', 'lib', 'shop'].includes(tab)) draw(); } }); econ = econKid(S, T, no, { main, lost, rec: () => rec, draw: () => { if (tab === 'shop') draw(); } }); bank = bankKid(S, T, no, { main, lost, econ, draw: () => { if (tab === 'shop') draw(); } });
+    offs = [...rec.offs, ...econ.offs, ...bank.offs,
       S.watchDoc(base, (d) => { if (!d || d.status !== 'open') return lost('closed'); term = d; draw(); }, lost),
       S.watchDoc(`${base}/notices/${day}`, (d) => { notice = d; draw(); }, lost),
       S.watchDoc(`${base}/checks/${day}_${no}`, (d) => { check = d || {}; draw(); }, lost)
@@ -33,7 +34,7 @@ export function student(S, { term: T, no, pin, leave }) {
       main.innerHTML = `<div class="card"><h2>${dayText(day)} 알림장</h2>${notice ? `<p class="memo">${esc(notice.text)}</p>` : '<p class="mut">아직 오늘 알림장이 없어요.</p>'}</div>
       <div class="card do"><div class="row"><h2>오늘 할 일</h2><span class="mut">${n} / ${ITEMS.length}</span></div>${ITEMS.map(([k, a, b]) => `<button class="todo" data-k="${k}" aria-pressed="${!!check[k]}"><span>${a}<small>${b}</small></span><span>${check[k] ? '완료' : '누르기'}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 1v14" stroke="currentColor" stroke-width="1.8"/><path d="M10.500 1v14" stroke="currentColor" stroke-width="4"/></svg></span></button>`).join('')}</div>`;
       $$('.todo', main).forEach((b) => { b.onclick = () => S.set(`${base}/checks/${day}_${no}`, { no, date: day, [b.dataset.k]: !check[b.dataset.k] }, true).catch(oops); });
-    } else if (tab === 'shop') { econ.view(); bank.view(); }
+    } else if (tab === 'shop') { econ.view(); bank.view(); econ.bind(); } else if (tab === 'olym') rec.vOlym(); else if (tab === 'lib') rec.vLib();
     else if (tab === 'set') {
       main.innerHTML = themeCard(local.get('color', ''), term.theme) + `<div><div class="card"><h2>이 기기</h2><button class="todo" id="sh" aria-pressed="${shared()}"><span>친구들과 함께 쓰는 기기</span><span>${shared() ? '켜짐' : '꺼짐'}</span></button><p class="mut" style="margin-top:10px">켜 두면 3분 동안 쓰지 않을 때 저절로 나가요. 내 휴대폰에서는 꺼도 돼요.</p></div>${pin ? '<div class="card"><h2>내 비밀번호</h2><p class="mut">친구에게 알려 주지 않아요. 휴대폰 잠금 번호와 다르게 정해요.</p><button class="btn line" id="np" style="margin-top:12px">비밀번호 바꾸기</button></div>' : ''}${logoCard}<p class="mut ver">반올림! ${VERSION}</p></div>`;
       $$('.pick', main).forEach((b) => { b.onclick = () => { local.set('color', b.dataset.color); draw(); }; });
@@ -53,6 +54,7 @@ export function student(S, { term: T, no, pin, leave }) {
     try { await S.set(`${base}/pins/${no}`, { no, pin: a }); end(bye); } catch (e) { bye = ''; oops(e); }
   }
   const timer = setInterval(() => {
+    if (rec?.busy()) busy(); // 카메라로 뛰는 동안에는 나가지 않아요
     if (shared() && Date.now() - last > IDLE) return end('오래 쓰지 않아서 나왔어요.');
     local.set('last', last);
     if (today() !== day) { day = today(); notice = undefined; check = {}; listen(); }

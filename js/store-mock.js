@@ -1,6 +1,7 @@
 // 둘러보기·시험용 저장소 (?demo) — 서버에 아무것도 보내지 않아요. 새로고침하면 처음으로 돌아가요.
 // 파이어스토어 규칙과 같은 순서로 막아서, 화면이 허락받지 않은 자료를 부르면 여기서도 오류가 나요.
 import { today } from './util.js';
+import { BADGE, monday } from './record.js';
 import { RULE, plans, slip, payOps } from './econ.js';
 
 const DB = new Map(); const subs = new Set();
@@ -40,6 +41,18 @@ function can(op, path, data) {
     if (op !== 'write') return true;
     return Object.keys(data).every((k) => ['no', 'kind', 'amount', 'days', 'dep', 'status', 'at'].includes(k)) && data.no === me.no && data.status === 'ask' && ['save', 'break'].includes(data.kind) && Number.isInteger(data.amount) && data.amount >= 0 && data.amount <= 99999 && Number.isInteger(data.days) && data.days >= 0 && data.days <= 200 && typeof data.dep === 'string' && data.dep.length <= 40;
   }
+  const txt = (v, n) => typeof v === 'string' && v.length <= n; const only = (l) => Object.keys(data).every((k) => l.includes(k)); const num = (v, a, z) => Number.isInteger(v) && v >= a && v <= z;
+  if (p[2] === 'books' || p[2] === 'jumps') {
+    const cur = DB.get(path); if (!me) return false; if (op === 'get') return cur?.no === me.no;
+    if (cur && (cur.no !== me.no || !['wait', 'no'].includes(cur.st))) return false;
+    if (op === 'del') return !!cur;
+    if (data.no !== me.no || !/^\d{4}-\d\d-\d\d$/.test(data.day)) return false;
+    if (p[2] === 'books') return only(['no', 'title', 'author', 'pub', 'cover', 'feel', 'st', 'day', 'at']) && data.st === 'wait' && txt(data.title, 100) && data.title.length > 0 && txt(data.author, 60) && txt(data.pub, 40) && txt(data.cover, 300) && txt(data.feel, 1500);
+    return !cur && only(['no', 'day', 'wk', 'count', 'sec', 'best', 'by', 'st', 'at']) && num(data.count, 1, 5000) && num(data.sec, 0, 36000) && num(data.best, 0, 5000) && ((data.by === 'cam' && data.st === 'new') || (data.by === 'hand' && data.st === 'wait'));
+  }
+  if (p[2] === 'tally') return !!me && op === 'get' && String(me.no) === p[3];
+  if (p[2] === 'stats') return !!me && op === 'get';
+  if (p[2] === 'apply') return !!me && String(me.no) === p[3] && (op !== 'write' || (DB.get(`terms/${p[1]}/money/hire`)?.open === true && only(['no', 'picks', 'why', 'at']) && data.no === me.no && Array.isArray(data.picks) && data.picks.length >= 1 && data.picks.length <= 3 && txt(data.why, 200)));
   if (p[2] === 'credit') return !!me && op === 'get' && String(me.no) === p[3];
   if (p[2] === 'creditlog' || p[2] === 'deposits') return !!me && op === 'get' && DB.get(path)?.no === me.no;
   if (p[2] === 'wallets') return !!me && op === 'get' && String(me.no) === p[3];
@@ -48,10 +61,11 @@ function can(op, path, data) {
   if (p[2] === 'checks') return !!me && op !== 'del' && p[3].endsWith('_' + me.no) && (!data || data.no === me.no);
   return false;
 }
-const canList = (col, eq) => { if (teacher()) return true; const p = col.split('/'); const me = sess(p[1]); return !!me && (p[2] === 'jobs' || (['ledger', 'creditlog', 'deposits'].includes(p[2]) && eq?.[0] === 'no' && eq[1] === me.no)); };
+const canList = (col, eq) => { if (teacher()) return true; const p = col.split('/'); const me = sess(p[1]); return !!me && (p[2] === 'jobs' || (['ledger', 'creditlog', 'deposits', 'books', 'jumps'].includes(p[2]) && pairs(eq).some(([k, v]) => k === 'no' && v === me.no))); };
 const guard = (...a) => { if (!can(...a)) throw deny(); };
 const out = (path) => (DB.has(path) ? { id: path.split('/').pop(), ...DB.get(path) } : null);
-const rows = (col, eq) => [...DB.keys()].filter((k) => k.startsWith(col + '/') && !k.slice(col.length + 1).includes('/')).map(out).filter((d) => !eq || d[eq[0]] === eq[1]);
+const rows = (col, eq) => [...DB.keys()].filter((k) => k.startsWith(col + '/') && !k.slice(col.length + 1).includes('/')).map(out).filter((d) => (eq ? (Array.isArray(eq[0]) ? eq : [eq]) : []).every(([k, v]) => d[k] === v));
+const pairs = (eq) => (eq ? (Array.isArray(eq[0]) ? eq : [eq]) : []);
 const fire = () => subs.forEach((f) => f());
 const put = (path, data, merge) => DB.set(path, { ...(merge ? DB.get(path) : {}), ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === '$now' ? Date.now() : v === '$inc' || typeof v?.$inc === 'number' ? ((merge && DB.get(path)?.[k]) || 0) + (v.$inc ?? 1) : v])) });
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -70,6 +84,7 @@ export const S = {
   async del(path) { await tick(); guard('del', path); DB.delete(path); fire(); },
   watch(col, eq, cb, err) { return sub(() => (canList(col, eq) ? cb(rows(col, eq)) : err && err(deny()))); },
   watchDoc(path, cb, err) { return sub(() => (can('get', path) ? cb(out(path)) : err && err(deny()))); },
+  async tx(fn) { await tick(); if (!teacher()) throw deny(); const w = []; const r = await fn({ get: async (p) => out(p), set: (p, d, m) => { w.push([p, d, m]); } }); w.forEach(([p, d, m]) => put(p, d, m)); fire(); return r; },
   async batch(ops) { await tick(); if (!teacher()) throw deny(); ops.forEach(([p, d, m]) => (d ? put(p, d, m) : DB.delete(p))); fire(); }
 };
 
@@ -89,5 +104,12 @@ export function seed(count = 20) {
   payOps('1', '2027-02-2', '2월 2차', pay, RULE.unit).forEach(([p, d, m]) => put(p, d, m));
   for (let n = 1; n <= count; n++) { const s = [56, 63, 48, 71][n % 4]; put('terms/1/credit/' + n, { no: n, score: s }); put('terms/1/creditlog/a_' + n, { no: n, d: s - 50, why: '2월에 모은 점수', at: Date.now() }); }
   if (count > 2) { put('terms/1/deposits/d1_2', { no: 2, amount: 50, days: 14, rate: 4, interest: 2, start: '2027-02-15', due: today(), status: 'on' }); put('terms/1/asks/3', { no: 3, kind: 'save', amount: 60, days: 28, dep: '', status: 'ask', at: Date.now() }); }
+  let tb = 0; let tj = 0; const d = today();
+  for (let n = 1; n <= count; n++) { const bk = [7, 12, 24, 3][n % 4]; const dy = [8, 21, 4, 13][n % 4]; tb += bk; tj += dy * 180; put('terms/1/tally/' + n, { no: n, books: bk, days: dy, jumps: dy * 180 }); }
+  put('terms/1/stats/class', { books: tb, jumps: tj });
+  put('terms/1/books/b1', { no: 1, title: '햇살 마을 이야기', author: '김하늘', pub: '햇살출판사', cover: '', feel: '마을 사람들이 서로 돕는 장면이 기억에 남았다. 나도 해 보고 싶다.', st: 'wait', day: d, at: Date.now() });
+  put('terms/1/jumps/h1', { no: 1, day: d, wk: monday(d), count: 150, sec: 0, best: 0, by: 'hand', st: 'wait', at: Date.now() });
+  put('terms/1/jumps/c1', { no: 1, day: d, wk: monday(d), count: 240, sec: 120, best: 61, by: 'cam', st: 'ok', at: Date.now() }); put(`terms/1/jumpdays/${d}_1`, { no: 1, day: d, sum: 240 });
+  put('terms/1/money/badge', BADGE);
   put('terms/1/notices/' + today(), { text: '1. 수학 익힘책 42~43쪽\n2. 내일 체육 있음, 줄넘기 가져오기\n3. 현장체험학습 안내장 드리기', at: Date.now() });
 }

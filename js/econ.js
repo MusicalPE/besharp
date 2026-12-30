@@ -1,5 +1,6 @@
 // 반올림! 살림 — 직업과 월급
-import { $, $$, esc, today, names, toast, oops, ask } from './util.js';
+import { $, $$, esc, today, names, toast, oops, ask, modal } from './util.js';
+import { needText, lackText } from './record.js';
 
 export const RULE = { unit: '루피', tax: 15, fees: [{ name: '자리 임대료', amount: 50 }, { name: '전기요금', amount: 10 }, { name: '건강보험료', amount: 10 }, { name: '환경세', amount: 10, each: true }] };
 // 학생이 많은 반: 앞에 있을수록 먼저 필요한 일. 마지막 숫자는 두 명 넘게 두기 좋은 자리 수
@@ -57,10 +58,11 @@ const undoOps = (T, p, shifts) => {
 const pack = (r) => ({ ...r, lines: r.lines.map(([name, v]) => ({ name, v })) });
 const open = (r) => ({ ...r, lines: r.lines.map((l) => (Array.isArray(l) ? l : [l.name, l.v])) });
 
-export function econTeacher(S, T, { main, kids, draw, go }) {
-  const b = 'terms/' + T; let jobs = null; let shifts = []; let plan = ''; let rule = RULE; let pays = []; let wallets = {}; let bank = 0; let set = {}; let half = +today().slice(8) <= 15 ? 1 : 2; let busy = false;
+export function econTeacher(S, T, { main, kids, draw, go, rec }) {
+  const b = 'terms/' + T; let jobs = null; let shifts = []; let plan = ''; let hire = false; let apps = []; let rule = RULE; let pays = []; let wallets = {}; let bank = 0; let set = {}; let half = +today().slice(8) <= 15 ? 1 : 2; let busy = false;
   const offs = [
     S.watch(b + '/jobs', null, (r) => { jobs = r.sort((x, y) => (x.order ?? 0) - (y.order ?? 0)); draw(); }, oops),
+    S.watchDoc(b + '/money/hire', (d) => { hire = !!d?.open; draw(); }, oops), S.watch(b + '/apply', null, (r) => { apps = r.sort((x, y) => x.no - y.no); draw(); }, oops),
     S.watch(b + '/shifts', null, (r) => { shifts = r; draw(); }, oops),
     S.watch(b + '/payrolls', null, (r) => { pays = r.map((p) => ({ ...p, rows: p.rows.map(open) })).sort((x, y) => (x.id < y.id ? 1 : -1)); draw(); }, oops),
     S.watch(b + '/wallets', null, (r) => { wallets = Object.fromEntries(r.map((w) => [w.no, w.bal])); draw(); }, oops),
@@ -69,6 +71,7 @@ export function econTeacher(S, T, { main, kids, draw, go }) {
   ];
   const nmOf = (n) => names.all(T)[n] || ''; const full = (n) => `${n}번${nmOf(n) ? ' ' + nmOf(n) : ''}`;
   const main_ = () => jobs.filter((j) => j.kind !== 'part'); const part = () => jobs.filter((j) => j.kind === 'part');
+  const wish = (id) => [0, 1, 2].map((i) => [i + 1, apps.filter((a) => a.picks[i] === id)]).filter((x) => x[1].length);
   const idle = () => kids().filter((k) => !jobs.some((j) => j.who.includes(k.no)));
   const todo = () => shifts.filter((s) => !s.paid); const perTime = (j) => (j.kind === 'part' ? '한 번 ' : '') + won(j.pay) + ' ' + esc(rule.unit);
   async function did(j) { // 이번 차례가 했어요 / 되돌리기
@@ -92,7 +95,8 @@ export function econTeacher(S, T, { main, kids, draw, go }) {
     const no = idle(); const reg = main_(); const free = kids().filter((k) => !jobsOf(jobs, k.no).length); const seats = reg.reduce((a, j) => a + Math.max(0, j.seats - j.who.length), 0); const pt = part();
     main.innerHTML = `<div class="card full"><div class="row wrap"><h2>월급 받는 직업 ${reg.length}가지</h2><div class="acts"><button class="btn line" id="one">직업 더하기</button><button class="btn" id="topay">월급 주기</button></div></div>
       <p class="mut">${no.length ? '아직 맡은 일이 없는 학생: ' + no.map((k) => esc(nmOf(k.no) || k.no + '번')).join(', ') : seats ? `아직 ${seats}자리가 비어 있어요.` : '모두 맡은 일이 있어요.'}</p>
-      <div class="jobs">${reg.map((j) => `<button class="job" data-j="${j.id}"><span class="row"><b>${esc(j.name)}</b><span>${won(j.pay)} ${esc(rule.unit)}</span></span><span class="mut memo2">${esc(j.duty)}</span><span class="who2">${j.who.length ? j.who.map((n) => esc(full(n))).join(', ') : '맡을 사람을 정해 주세요'}${j.who.length && j.who.length < j.seats ? ` (${j.seats - j.who.length}명 더)` : ''}</span></button>`).join('')}</div>
+      <div class="jobs">${reg.map((j) => `<button class="job" data-j="${j.id}"><span class="row"><b>${esc(j.name)}</b><span>${won(j.pay)} ${esc(rule.unit)}</span></span><span class="mut memo2">${esc(j.duty)}</span><span class="who2">${j.who.length ? j.who.map((n) => esc(full(n))).join(', ') : '맡을 사람을 정해 주세요'}${j.who.length && j.who.length < j.seats ? ` (${j.seats - j.who.length}명 더)` : ''}</span>${needText(j.need) ? `<span class="mut">조건: ${needText(j.need)} 이상</span>` : ''}${wish(j.id).map(([i, l]) => `<span class="mut">${i}지망: ${l.map((a) => esc(full(a.no))).join(', ')}</span>`).join('')}</button>`).join('')}</div>
+      <div class="note2"><b>${hire ? `직업 신청을 받고 있어요 (${apps.length}명)` : '직업 신청'}</b><p>${hire ? '학생이 살림에서 3지망까지 골라요. 신청한 번호가 직업마다 보여요.' : '열면 학생이 조건에 맞는 직업을 3지망까지 골라 신청해요.'}</p><button class="btn sm ${hire ? 'no' : ''}" id="hire">${hire ? '신청 마감' : '신청 받기'}</button></div>
       <div class="acts end">${free.length && seats ? '<button class="btn no" id="rand">남은 자리 무작위로 정하기</button>' : ''}<button class="btn no" id="clear">맡은 사람 모두 비우기</button></div></div>
       ${pt.length ? `<div class="card full"><h2>돌아가며 하는 일</h2><p class="mut">다 하면 눌러요. 차례가 저절로 넘어가고, 월급날에 함께 받아요.</p><div class="jobs">${pt.map((j) => { const s = shifts.find((x) => x.id === `${today()}_${j.id}`); const w = s ? s.who : turnOf(j); return `<div class="job"><div class="row"><b>${esc(j.name)}</b><span>${perTime(j)}</span></div><p class="mut memo2">${esc(j.duty)}</p><p class="who2">${s ? '오늘' : '이번 차례'} ${w.map((n) => esc(full(n))).join(', ') || '없음'}</p><div class="acts"><button class="btn ${s ? 'no' : ''}" data-did="${j.id}" ${w.length ? '' : 'disabled'}>${s ? '했어요, 되돌리기' : '했어요'}</button>${s || j.who.length < 2 ? '' : `<button class="btn no" data-skip="${j.id}">다음 사람</button>`}<button class="btn no" data-j="${j.id}">고치기</button></div></div>`; }).join('')}</div></div>` : ''}`;
     $$('[data-j]', main).forEach((x) => { x.onclick = () => edit(jobs.find((j) => j.id === x.dataset.j)); });
@@ -101,18 +105,28 @@ export function econTeacher(S, T, { main, kids, draw, go }) {
     $('#one').onclick = () => edit(null); $('#topay').onclick = () => go('pay');
     if ($('#rand')) $('#rand').onclick = () => {
       const pool = free.map((k) => k.no); for (let i = pool.length - 1; i > 0; i--) { const r = Math.floor(Math.random() * (i + 1)); [pool[i], pool[r]] = [pool[r], pool[i]]; }
-      const ops = reg.map((j) => { const add = pool.splice(0, Math.max(0, j.seats - j.who.length)); return add.length && [`${b}/jobs/${j.id}`, { who: [...j.who, ...add].sort((x, y) => x - y) }, true]; }).filter(Boolean);
-      S.batch(ops).then(() => toast('남은 자리를 정했어요.')).catch(oops);
+      const ops = reg.map((j) => { const add = []; for (let n = Math.max(0, j.seats - j.who.length), i = 0; n && i < pool.length;) { if (rec().lacks(pool[i], j.need).length) i++; else { add.push(...pool.splice(i, 1)); n--; } } return add.length && [`${b}/jobs/${j.id}`, { who: [...j.who, ...add].sort((x, y) => x - y) }, true]; }).filter(Boolean);
+      if (!ops.length) return toast('조건에 맞는 학생이 없어요.');
+      S.batch(ops).then(() => toast(pool.length ? `조건이 맞지 않는 ${pool.length}명은 남겨 두었어요.` : '남은 자리를 정했어요.')).catch(oops);
+    };
+    $('#hire').onclick = async () => {
+      if (hire) return S.set(b + '/money/hire', { open: false }).then(() => toast('신청을 마감했어요.')).catch(oops);
+      if (apps.length && !await ask('새로 신청을 받을까요?', `지난 신청 ${apps.length}건은 지워지고 처음부터 받아요.`, '새로 받기')) return;
+      S.batch([...apps.map((a) => [`${b}/apply/${a.no}`, null]), [b + '/money/hire', { open: true }]]).then(() => toast('이제 학생이 신청할 수 있어요.')).catch(oops);
     };
     $('#clear').onclick = async () => { if (await ask('맡은 사람을 모두 비울까요?', '새 달에 직업을 다시 정할 때 써요. 돌아가며 하는 일과 지난 월급은 그대로예요.', '비우기')) S.batch(reg.map((j) => [`${b}/jobs/${j.id}`, { who: [] }, true])).catch(oops); };
   }
   function edit(j) {
     const who = new Set(j?.who || []); let kind = j?.kind === 'part' ? 'part' : ''; const w = document.createElement('dialog');
     w.innerHTML = `<form><h2>${j ? '직업 고치기' : '직업 더하기'}</h2><label>이름<input id="jn" maxlength="20" required value="${esc(j?.name || '')}"></label><label>하는 일<textarea id="jd" rows="3" maxlength="300">${esc(j?.duty || '')}</textarea></label><p style="margin-top:12px"><b>돈 받는 방법</b></p><div class="seg two wide2" role="group" aria-label="돈 받는 방법"><button type="button" data-kd="" aria-pressed="${!kind}">정기 월급</button><button type="button" data-kd="part" aria-pressed="${!!kind}">돌아가며, 할 때마다</button></div><label><span id="jl"></span> (${esc(rule.unit)})<input id="jp" type="number" inputmode="numeric" min="0" max="9999" required value="${j?.pay ?? 200}"></label><label id="js1">한 번에 몇 명<input id="js" type="number" inputmode="numeric" min="1" max="40" value="${j?.seats || 1}"></label>
-      <p><b>맡은 사람</b></p><p class="mut" id="jh"></p><div class="nums six">${kids().map((k) => `<button type="button" data-w="${k.no}" aria-pressed="${who.has(k.no)}" aria-label="${esc(full(k.no))}">${k.no}${nmOf(k.no) ? `<small>${esc(nmOf(k.no))}</small>` : ''}</button>`).join('')}</div>
+      <div class="fee half">${[['book', '책'], ['jump', '줄넘기']].map(([k, n]) => `<label>${n} 급수 조건<select id="n${k}"><option value="0">없음</option>${Array.from({ length: 10 }, (_, i) => `<option value="${10 - i}" ${j?.need?.[k] === 10 - i ? 'selected' : ''}>${10 - i}급 이상</option>`).join('')}</select></label>`).join('')}</div>
+      <p style="margin-top:12px"><b>맡은 사람</b></p><p class="mut" id="jh"></p><p class="mut" id="jq" role="status"></p><div class="nums six">${kids().map((k) => `<button type="button" data-w="${k.no}" aria-pressed="${who.has(k.no)}" aria-label="${esc(full(k.no))}">${k.no}${nmOf(k.no) ? `<small>${esc(nmOf(k.no))}</small>` : ''}</button>`).join('')}</div>
       <div class="acts end">${j ? '<button type="button" class="btn no" id="jx">지우기</button>' : ''}<button type="button" class="btn no" id="jc">그만두기</button><button class="btn">저장</button></div></form>`;
     document.body.append(w); w.addEventListener('close', () => w.remove()); w.showModal();
-    $$('[data-w]', w).forEach((x) => { x.onclick = () => { const n = +x.dataset.w; if (who.has(n)) who.delete(n); else who.add(n); x.setAttribute('aria-pressed', who.has(n)); }; });
+    const need = () => ({ book: +$('#nbook', w).value, jump: +$('#njump', w).value });
+    const fit = () => { const bad = kids().filter((k) => rec().lacks(k.no, need()).length).map((k) => k.no); $$('[data-w]', w).forEach((x) => x.classList.toggle('dim', bad.includes(+x.dataset.w))); const p = bad.filter((n) => who.has(n)); $('#jq', w).textContent = p.length ? `조건이 아직 안 되는 학생: ${p.map(full).join(', ')}. 그래도 맡길 수 있어요.` : bad.length ? '흐린 번호는 아직 조건이 안 돼요.' : ''; };
+    $$('[data-w]', w).forEach((x) => { x.onclick = () => { const n = +x.dataset.w; if (who.has(n)) who.delete(n); else who.add(n); x.setAttribute('aria-pressed', who.has(n)); fit(); }; });
+    $('#nbook', w).onchange = $('#njump', w).onchange = fit; fit();
     const show = () => { $('#jl', w).textContent = kind ? '한 번에 받는 돈' : '한 번 월급'; $('#js1', w).hidden = !kind; $('#jh', w).textContent = kind ? '번호 순서로 돌아가요. 고른 사람이 없으면 모두 돌아가요.' : '한 사람이 여러 직업을 맡으면 월급이 더해져요.'; $$('[data-kd]', w).forEach((x) => x.setAttribute('aria-pressed', x.dataset.kd === kind)); };
     $$('[data-kd]', w).forEach((x) => { x.onclick = () => { kind = x.dataset.kd; show(); }; }); show();
     $('#jc', w).onclick = () => w.close();
@@ -120,7 +134,7 @@ export function econTeacher(S, T, { main, kids, draw, go }) {
     $('form', w).onsubmit = (e) => {
       e.preventDefault(); const name = $('#jn', w).value.trim(); const pay = Math.floor(Number($('#jp', w).value)); if (!name || !(pay >= 0 && pay <= 9999)) return toast('이름과 월급을 확인해 주세요.');
       const ids = [...(kind && !who.size ? kids().map((k) => k.no) : who)].sort((x, y) => x - y); const more = kind ? { kind, turn: (j?.turn || 0) % Math.max(1, ids.length) } : {};
-      S.set(`${b}/jobs/${j?.id || 'j' + Date.now()}`, { name, pay, duty: $('#jd', w).value.trim(), who: ids, seats: kind ? Math.max(1, Math.floor(Number($('#js', w).value) || 1)) : j?.kind === 'part' ? Math.max(1, ids.length) : Math.max(j?.seats || 1, ids.length), ...more, order: j?.order ?? (jobs.at(-1)?.order ?? 0) + 1 }).then(() => w.close()).catch(oops);
+      S.set(`${b}/jobs/${j?.id || 'j' + Date.now()}`, { name, pay, duty: $('#jd', w).value.trim(), need: need(), who: ids, seats: kind ? Math.max(1, Math.floor(Number($('#js', w).value) || 1)) : j?.kind === 'part' ? Math.max(1, ids.length) : Math.max(j?.seats || 1, ids.length), ...more, order: j?.order ?? (jobs.at(-1)?.order ?? 0) + 1 }).then(() => w.close()).catch(oops);
     };
   }
 
@@ -170,16 +184,28 @@ export function econTeacher(S, T, { main, kids, draw, go }) {
 }
 
 // 학생: 내 통장
-export function econKid(S, T, no, { main, draw, lost }) {
-  const b = 'terms/' + T; let jobs = []; let led = []; let bal = 0; let rule = RULE;
+export function econKid(S, T, no, { main, draw, lost, rec }) {
+  const b = 'terms/' + T; let jobs = []; let led = []; let bal = 0; let rule = RULE; let hire = false; let app = null;
   const offs = [
-    S.watch(b + '/jobs', null, (r) => { jobs = r; draw(); }, lost), S.watch(b + '/ledger', ['no', no], (r) => { led = r.sort((x, y) => (y.at || Date.now()) - (x.at || Date.now())); draw(); }, lost),
+    S.watchDoc(b + '/money/hire', (d) => { hire = !!d?.open; draw(); }, lost), S.watchDoc(`${b}/apply/${no}`, (d) => { app = d; draw(); }, lost),
+    S.watch(b + '/jobs', null, (r) => { jobs = r.sort((x, y) => (x.order ?? 0) - (y.order ?? 0)); draw(); }, lost), S.watch(b + '/ledger', ['no', no], (r) => { led = r.sort((x, y) => (y.at || Date.now()) - (x.at || Date.now())); draw(); }, lost),
     S.watchDoc(`${b}/wallets/${no}`, (d) => { bal = d?.bal || 0; draw(); }, lost), S.watchDoc(b + '/money/rule', (d) => { if (d) rule = d; draw(); }, lost)];
   function view() {
     const mine = jobsOf(jobs, no); const pt = jobs.filter((j) => j.kind === 'part' && j.who.includes(no)); const l = led.find((x) => x.slip);
     main.innerHTML = `<div><div class="card"><h2>내 통장</h2><p class="big num">${won(bal)} <small>${esc(rule.unit)}</small></p><p class="mut">나와 선생님만 볼 수 있어요.</p></div>
-      <div class="card"><h2>내 직업</h2>${mine.length ? mine.map((j) => `<div class="myjob"><div class="row"><b>${esc(j.name)}</b><span>${won(j.pay)} ${esc(rule.unit)}</span></div><p class="memo2">${esc(j.duty)}</p></div>`).join('') : '<p class="mut">아직 맡은 직업이 없어요.</p>'}</div>${pt.length ? `<div class="card"><h2>돌아가며 하는 일</h2><div class="list">${pt.map((j) => `<div class="row"><span><b>${esc(j.name)}</b><br><span class="mut">한 번 ${won(j.pay)} ${esc(rule.unit)}</span></span><span class="${turnOf(j).includes(no) ? 'tag' : 'mut'}">${turnOf(j).includes(no) ? '내 차례' : `이번 차례 ${turnOf(j).join(', ')}번`}</span></div>`).join('')}</div></div>` : ''}</div>
+      <div class="card"><h2>내 직업</h2>${mine.length ? mine.map((j) => `<div class="myjob"><div class="row"><b>${esc(j.name)}</b><span>${won(j.pay)} ${esc(rule.unit)}</span></div><p class="memo2">${esc(j.duty)}</p></div>`).join('') : '<p class="mut">아직 맡은 직업이 없어요.</p>'}${hire ? `<div class="note2"><b>직업 신청을 받고 있어요</b><p>${app ? app.picks.map((id, i) => `${i + 1}지망 ${esc(jobs.find((j) => j.id === id)?.name || '')}`).join(', ') : '하고 싶은 일을 3지망까지 골라요.'}</p><button class="btn sm" id="ap">${app ? '고쳐서 신청하기' : '신청하기'}</button></div>` : ''}<button class="btn no sm" id="alljob" style="margin-top:12px">직업 모두 보기</button></div>${pt.length ? `<div class="card"><h2>돌아가며 하는 일</h2><div class="list">${pt.map((j) => `<div class="row"><span><b>${esc(j.name)}</b><br><span class="mut">한 번 ${won(j.pay)} ${esc(rule.unit)}</span></span><span class="${turnOf(j).includes(no) ? 'tag' : 'mut'}">${turnOf(j).includes(no) ? '내 차례' : `이번 차례 ${turnOf(j).join(', ')}번`}</span></div>`).join('')}</div></div>` : ''}</div>
       <div>${l ? `<div class="card"><h2>${esc(l.title)} 명세서</h2><p class="mut">${esc(l.job)}</p>${lineRows(open(l.slip), rule.unit)}</div>` : ''}<div class="card"><h2>들어오고 나간 돈</h2>${led.length ? `<div class="list">${led.slice(0, 50).map((x) => `<div class="row"><span>${esc(x.title)}</span><b>${x.amount < 0 ? '' : '+'}${won(x.amount)}</b></div>`).join('')}</div>` : '<p class="mut">첫 월급을 기다리고 있어요.</p>'}</div></div>`;
   }
-  return { offs, view, state: () => ({ rule, bal }) };
+  const reg = () => jobs.filter((j) => j.kind !== 'part');
+  function bind() {
+    $('#alljob').onclick = () => modal(`<h2>우리 반 직업</h2><div class="list">${reg().map((j) => { const l = rec().lacks(j.need); return `<div class="ask"><div class="row"><b>${esc(j.name)}</b><span>${won(j.pay)} ${esc(rule.unit)}</span></div><p class="mut memo2">${esc(j.duty)}</p>${needText(j.need) ? `<p class="${l.length ? 'mut' : 'who2'}">${needText(j.need)} 이상${l.length ? `, ${lackText(l)}!` : ', 신청할 수 있어요!'}</p>` : ''}</div>`; }).join('')}</div><div class="acts end"><button class="btn">닫기</button></div>`, (w) => w.close());
+    if ($('#ap')) $('#ap').onclick = () => {
+      const can = reg().filter((j) => !rec().lacks(j.need).length); const opt = (v, first) => `<option value="">${first ? '골라 주세요' : '없음'}</option>${can.map((j) => `<option value="${j.id}" ${v === j.id ? 'selected' : ''}>${esc(j.name)}</option>`).join('')}`;
+      modal(`<h2>직업 신청</h2><p class="mut">조건에 맞는 직업만 나와요. 책과 줄넘기 급수를 올리면 더 많아져요.</p>${[0, 1, 2].map((i) => `<label>${i + 1}지망<select id="p${i}" ${i ? '' : 'required'}>${opt(app?.picks[i], !i)}</select></label>`).join('')}<label>하고 싶은 까닭<textarea id="pw" rows="3" maxlength="200" required>${esc(app?.why || '')}</textarea></label><div class="acts end"><button type="button" class="btn no shut">그만두기</button><button class="btn">신청하기</button></div>`, (w) => {
+        const picks = [0, 1, 2].map((i) => $('#p' + i, w).value).filter(Boolean); if (new Set(picks).size < picks.length) return toast('서로 다른 직업을 골라 주세요.');
+        S.set(`${b}/apply/${no}`, { no, picks, why: $('#pw', w).value.trim(), at: '$now' }).then(() => { w.close(); toast('직업을 신청했어요.'); }).catch(oops);
+      });
+    };
+  }
+  return { offs, view, bind, state: () => ({ rule, bal }) };
 }

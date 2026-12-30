@@ -6,7 +6,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {
   getFirestore, doc, getDoc, setDoc, deleteDoc, collection, query, where,
-  onSnapshot, writeBatch, serverTimestamp, increment, Timestamp, getDocs
+  onSnapshot, writeBatch, runTransaction, serverTimestamp, increment, Timestamp, getDocs
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const app = initializeApp(window.BESHARP_CONFIG);
@@ -21,7 +21,8 @@ const fromFs = (d) => {
   for (const [k, v] of Object.entries(d.data())) o[k] = v instanceof Timestamp ? v.toMillis() : v;
   return o;
 };
-const q = (col, eq) => (eq ? query(collection(db, col), where(eq[0], '==', eq[1])) : collection(db, col));
+// eq: ['칸', 값] 또는 [['칸', 값], ['칸', 값]]
+const q = (col, eq) => (eq ? query(collection(db, col), ...(Array.isArray(eq[0]) ? eq : [eq]).map(([k, v]) => where(k, '==', v))) : collection(db, col));
 
 export const S = {
   demo: false,
@@ -42,6 +43,11 @@ export const S = {
   del: (path) => deleteDoc(doc(db, path)),
   watch: (col, eq, cb, err) => onSnapshot(q(col, eq), (s) => cb(s.docs.map(fromFs)), err || console.error),
   watchDoc: (path, cb, err) => onSnapshot(doc(db, path), (s) => cb(s.exists() ? fromFs(s) : null), err || console.error),
+  // 읽고 쓰기를 한 묶음으로 (읽기 먼저)
+  tx: (fn) => runTransaction(db, (t) => fn({
+    get: async (p) => { const s = await t.get(doc(db, p)); return s.exists() ? fromFs(s) : null; },
+    set: (p, d, merge = false) => { t.set(doc(db, p), toFs(d), { merge }); }
+  })),
   async batch(ops) {
     for (let i = 0; i < ops.length; i += 400) {
       const b = writeBatch(db);

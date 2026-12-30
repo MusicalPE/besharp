@@ -83,6 +83,57 @@ service cloud.firestore {
       match /wallets/{no} {
         allow get: if kid(t) && no == string(mine(t).no);
       }
+      match /books/{id} {
+        function ok() {
+          return kid(t)
+            && request.resource.data.keys().hasOnly(['no', 'title', 'author', 'pub', 'cover', 'feel', 'st', 'day', 'at'])
+            && request.resource.data.no == mine(t).no
+            && request.resource.data.st == 'wait'
+            && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 100
+            && request.resource.data.author is string && request.resource.data.author.size() <= 60
+            && request.resource.data.pub is string && request.resource.data.pub.size() <= 40
+            && request.resource.data.cover is string && request.resource.data.cover.size() <= 300
+            && request.resource.data.feel is string && request.resource.data.feel.size() <= 1500
+            && request.resource.data.at == request.time;
+        }
+        allow read: if kid(t) && resource.data.no == mine(t).no;
+        allow create: if ok();
+        allow update: if ok() && resource.data.no == mine(t).no && resource.data.st in ['wait', 'no'];
+        allow delete: if kid(t) && resource.data.no == mine(t).no && resource.data.st in ['wait', 'no'];
+      }
+      match /jumps/{id} {
+        allow read: if kid(t) && resource.data.no == mine(t).no;
+        allow create: if kid(t)
+          && request.resource.data.keys().hasOnly(['no', 'day', 'wk', 'count', 'sec', 'best', 'by', 'st', 'at'])
+          && request.resource.data.no == mine(t).no
+          && request.resource.data.day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.wk.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.count is int && request.resource.data.count >= 1 && request.resource.data.count <= 5000
+          && request.resource.data.sec is int && request.resource.data.sec >= 0 && request.resource.data.sec <= 36000
+          && request.resource.data.best is int && request.resource.data.best >= 0 && request.resource.data.best <= 5000
+          && ((request.resource.data.by == 'cam' && request.resource.data.st == 'new')
+            || (request.resource.data.by == 'hand' && request.resource.data.st == 'wait'))
+          && request.resource.data.at == request.time;
+        allow delete: if kid(t) && resource.data.no == mine(t).no && resource.data.st in ['wait', 'no'];
+      }
+      match /tally/{no} {
+        allow get: if kid(t) && no == string(mine(t).no);
+      }
+      match /stats/{id} {
+        allow get: if kid(t);
+      }
+      match /apply/{no} {
+        allow get, delete: if kid(t) && no == string(mine(t).no);
+        allow create, update: if kid(t) && no == string(mine(t).no)
+          && get(/databases/$(db)/documents/terms/$(t)/money/hire).data.open == true
+          && request.resource.data.keys().hasOnly(['no', 'picks', 'why', 'at'])
+          && request.resource.data.no == mine(t).no
+          && request.resource.data.picks is list
+          && request.resource.data.picks.size() >= 1 && request.resource.data.picks.size() <= 3
+          && request.resource.data.why is string && request.resource.data.why.size() <= 200
+          && request.resource.data.at == request.time;
+      }
       match /credit/{no} {
         allow get: if kid(t) && no == string(mine(t).no);
       }

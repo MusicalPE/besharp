@@ -1,5 +1,5 @@
 // 반올림! 신용 점수, 은행, 승인함
-import { $, $$, esc, today, dayText, names, toast, oops, ask } from './util.js';
+import { $, $$, esc, today, dayText, names, toast, oops, ask, modal } from './util.js';
 
 // 등급 두 칸마다 이자 [짧은 예금, 긴 예금] %
 export const BANK = { days: [14, 28], rates: { g1: [8, 17], g3: [6, 13], g5: [4, 8.5], g7: [2, 4], g9: [1, 1] }, up: 1, down: 1 };
@@ -11,13 +11,8 @@ export const interest = (amount, rate) => Math.floor(amount * rate / 100 + 1e-9)
 export const plusDays = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const won = (n) => Number(n || 0).toLocaleString('ko-KR'); const short = (d) => dayText(d).replace(/ .요일$/, ''); const sign = (n) => (n > 0 ? '+' : '') + n;
 const int = (v, max) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)));
-function modal(html, submit) {
-  const w = document.createElement('dialog'); w.innerHTML = `<form>${html}</form>`; document.body.append(w);
-  w.addEventListener('close', () => w.remove()); $$('.shut', w).forEach((x) => { x.onclick = () => w.close(); });
-  $('form', w).onsubmit = (e) => { e.preventDefault(); submit(w); }; w.showModal(); return w;
-}
 
-export function bankTeacher(S, T, { main, kids, draw, econ }) {
+export function bankTeacher(S, T, { main, kids, draw, econ, rec }) {
   const b = 'terms/' + T; let bank = BANK; let score = {}; let deps = []; let asks = []; let settles = {}; let day = today(); let checks = []; let mark = {}; let items = ['hw']; let busy = false; let offDay = () => {};
   const err = oops; const cur = (no) => score[no] ?? START; const full = (n) => { const m = names.all(T)[n]; return `${n}번${m ? ' ' + m : ''}`; };
   const look = (d) => { offDay(); day = d; checks = []; mark = {}; offDay = S.watch(b + '/checks', ['date', d], (r) => { checks = r; draw(); }, err); };
@@ -28,7 +23,7 @@ export function bankTeacher(S, T, { main, kids, draw, econ }) {
     S.watch(b + '/settles', null, (r) => { settles = Object.fromEntries(r.map((x) => [x.id, x])); draw(); }, err),
     S.watchDoc(b + '/money/bank', (d) => { bank = d ? { days: d.days, rates: d.rates, up: d.up, down: d.down } : BANK; draw(); }, err)];
   look(today());
-  const due = () => deps.filter((d) => d.status === 'on' && d.due <= today()); const count = () => asks.length + due().length;
+  const due = () => deps.filter((d) => d.status === 'on' && d.due <= today()); const count = () => asks.length + due().length + rec().count();
   const led = (id, no, title, amount) => [[`${b}/ledger/${id}`, { no, kind: 'save', title, amount, at: '$now' }], [`${b}/wallets/${no}`, { no, bal: { $inc: amount } }, true]];
   // 두 번 처리하지 않게, 서버에 지금도 그대로인지 보고 해요
   async function safe(fn, ok) { if (busy) return; busy = true; try { if (await fn() !== false) toast(ok); } catch (e) { oops(e); } busy = false; draw(true); }
@@ -55,11 +50,12 @@ export function bankTeacher(S, T, { main, kids, draw, econ }) {
 
   function vOk() {
     const u = econ.state().rule.unit; const w = econ.state().wallets; const m = due();
-    main.innerHTML = `<div class="card"><h2>아이들 신청 ${asks.length}건</h2>${asks.length ? `<div class="list">${asks.map((a) => { const d = deps.find((x) => x.id === a.dep); const r = rateOf(bank, cur(a.no), a.days); return `<div class="ask"><b>${esc(full(a.no))}</b><p>${a.kind === 'save' ? `${won(a.amount)} ${esc(u)}, ${a.days}일 예금` : `예금 ${won(d?.amount)} ${esc(u)} 미리 찾기`}</p><p class="mut">${a.kind === 'save' ? `통장 ${won(w[a.no])}, ${grade(cur(a.no))}등급${r === null ? ', 없는 상품' : `, 이자 ${r}% (${won(interest(a.amount, r))})`}` : '이자 없이 넣은 돈만 돌려받아요.'}</p><div class="acts end"><button class="btn no" data-no="${a.no}">돌려보내기</button><button class="btn" data-yes="${a.no}">승인</button></div></div>`; }).join('')}</div>` : '<p class="mut">기다리는 신청이 없어요.</p>'}</div>
+    main.innerHTML = `<div class="card"><h2>예금 신청 ${asks.length}건</h2>${asks.length ? `<div class="list">${asks.map((a) => { const d = deps.find((x) => x.id === a.dep); const r = rateOf(bank, cur(a.no), a.days); return `<div class="ask"><b>${esc(full(a.no))}</b><p>${a.kind === 'save' ? `${won(a.amount)} ${esc(u)}, ${a.days}일 예금` : `예금 ${won(d?.amount)} ${esc(u)} 미리 찾기`}</p><p class="mut">${a.kind === 'save' ? `통장 ${won(w[a.no])}, ${grade(cur(a.no))}등급${r === null ? ', 없는 상품' : `, 이자 ${r}% (${won(interest(a.amount, r))})`}` : '이자 없이 넣은 돈만 돌려받아요.'}</p><div class="acts end"><button class="btn no" data-no="${a.no}">돌려보내기</button><button class="btn" data-yes="${a.no}">승인</button></div></div>`; }).join('')}</div>` : '<p class="mut">기다리는 신청이 없어요.</p>'}</div>
       <div class="card"><h2>만기가 된 예금 ${m.length}건</h2>${m.length ? `<div class="list">${m.map((d) => `<div class="row"><span>${esc(full(d.no))}</span><span>${won(d.amount)} + 이자 ${won(d.interest)}</span></div>`).join('')}</div><button class="btn wide" id="fin" style="margin-top:12px">모두 통장에 넣어 주기</button>` : '<p class="mut">날짜가 되면 여기에 모여요.</p>'}</div>`;
     $$('[data-yes]', main).forEach((x) => { x.onclick = () => accept(asks.find((a) => a.no === +x.dataset.yes)); });
     $$('[data-no]', main).forEach((x) => { x.onclick = () => { const a = asks.find((y) => y.no === +x.dataset.no); modal(`<h2>${esc(full(a.no))}에게 돌려보내기</h2><label>까닭 (학생에게 보여요)<input id="why" maxlength="60" placeholder="예: 이번 달 쓸 돈을 남겨 볼까요?"></label><div class="acts end"><button type="button" class="btn no shut">그만두기</button><button class="btn">돌려보내기</button></div>`, (d) => { const why = $('#why', d).value.trim(); d.close(); safe(async () => (await same(a) ? S.set(`${b}/asks/${a.no}`, { status: 'no', why }, true) : gone()), '돌려보냈어요.'); }); }; });
     if ($('#fin')) $('#fin').onclick = finish;
+    rec().addOk();
   }
 
   const marks = () => kids().map((k) => { const c = checks.find((x) => x.no === k.no); return { no: k.no, v: mark[k.no] ?? (items.every((i) => c?.[i]) ? 1 : -1) }; });
