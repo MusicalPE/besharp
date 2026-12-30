@@ -5,7 +5,7 @@ import { teacher } from './teacher.js';
 
 const demo = new URLSearchParams(location.search).get('demo');
 const { S, seed } = await import(demo !== null ? './store-mock.js' : './store-firebase.js');
-if (demo !== null && demo !== 'empty') seed();
+if (demo !== null && demo !== 'empty') seed(Math.min(40, Math.max(1, Number(demo) || 20)));
 
 const main = $('#main'); let user = null; let open = false;
 const KEY = /#\/s\/(\w{1,4})\/(\d{1,2})\/(\w{16,40})$/; // 내 QR

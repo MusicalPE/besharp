@@ -15,7 +15,7 @@ const db = getFirestore(app);
 getRedirectResult(auth).catch(() => {});
 
 // 서버 시각은 '$now', 하나 더하기는 '$inc' 로 적어요. ('$inc'는 merge로 쓸 때만)
-const toFs = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '$now' ? serverTimestamp() : v === '$inc' ? increment(1) : v]));
+const toFs = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === '$now' ? serverTimestamp() : v === '$inc' ? increment(1) : v && typeof v.$inc === 'number' ? increment(v.$inc) : v]));
 const fromFs = (d) => {
   const o = { id: d.id };
   for (const [k, v] of Object.entries(d.data())) o[k] = v instanceof Timestamp ? v.toMillis() : v;
@@ -45,7 +45,7 @@ export const S = {
   async batch(ops) {
     for (let i = 0; i < ops.length; i += 400) {
       const b = writeBatch(db);
-      ops.slice(i, i + 400).forEach(([path, data]) => (data ? b.set(doc(db, path), toFs(data)) : b.delete(doc(db, path))));
+      ops.slice(i, i + 400).forEach(([path, data, merge]) => (data ? b.set(doc(db, path), toFs(data), { merge: !!merge }) : b.delete(doc(db, path))));
       await b.commit();
     }
   }

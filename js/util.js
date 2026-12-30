@@ -1,5 +1,5 @@
 // 반올림! 함께 쓰는 도구
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

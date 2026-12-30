@@ -1,8 +1,9 @@
 // 반올림! 교사판
 import { $, $$, esc, today, dayText, token, newPin, packNames, names, toast, oops, ask, dialog, qrSvg, frame, themeCard, logoCard, soon, setTheme, ITEMS, VERSION } from './util.js';
+import { econTeacher } from './econ.js';
 
 const TABS = [['ok', '승인함', '아이들 기록을\n기다리고 있어요'], ['chagok', '차곡!', '오늘 수업을\n남겨 볼까요?'], ['today', '오늘', ''], ['msg', '쪽지', '학부모와\n주고받는 쪽지'], ['all', '전체', '우리 반\n모든 메뉴']];
-const SUB = { roster: '우리 반\n명단과 QR', terms: '한 해에\n한 기수씩', set: '우리 반\n색과 정보' };
+const SUB = { jobs: '함께 꾸리는\n우리 반 직업', pay: '수고한 만큼\n받는 월급날', roster: '우리 반\n명단과 QR', terms: '한 해에\n한 기수씩', set: '우리 반\n색과 정보' };
 export const link = (t, s) => `${location.origin}${location.pathname}${location.search}#/s/${t}/${s.no}/${s.key}`;
 const newKids = (t, from, to) => { const ops = []; for (let n = from; n <= to; n++) { const key = token(); ops.push([`terms/${t}/students/${n}`, { no: n, key }], [`terms/${t}/keys/${key}`, { no: n }]); } return ops; };
 export const doorLink = (t, key, nm) => `${location.origin}${location.pathname}${location.search}#/c/${t}/${key}${nm ? '/' + packNames(nm) : ''}`;
@@ -10,7 +11,7 @@ const num = (v, max) => { const n = Math.floor(Number(v)); return n >= 1 && n <=
 
 export async function teacher(S, meta) {
   const main = $('#main'); const out = async () => { clearInterval(timer); offs.forEach((f) => f()); await S.signOut(); };
-  let timer = 0; let offs = []; let T = meta?.active; let term = null; let terms = []; let kids = []; let checks = []; let pins = {}; let door = null; let notice; let draft = null;
+  let timer = 0; let offs = []; let T = meta?.active; let term = null; let terms = []; let kids = []; let checks = []; let pins = {}; let door = null; let notice; let draft = null; let econ;
   let day = today(); let tab = 'today'; let item = 'hw';
 
   if (!T) return setup();
@@ -38,7 +39,8 @@ export async function teacher(S, meta) {
     offs.forEach((f) => f()); term = null; kids = []; checks = []; pins = {}; door = null; notice = undefined; draft = null;
     if (!timer) timer = setInterval(() => { if (today() !== day && draft === null) { day = today(); start(); } }, 30000);
     const b = 'terms/' + T; const err = (e) => oops(e);
-    offs = [
+    econ = econTeacher(S, T, { main, go, kids: () => kids, draw: (f) => { if (tab === 'jobs' || tab === 'pay') draw(f); } });
+    offs = [...econ.offs,
       S.watch('terms', null, (r) => { terms = r.sort((x, y) => y.no - x.no); term = r.find((t) => t.id === T); setTheme(term?.theme); draw(); }, err),
       S.watch(b + '/students', null, (r) => { kids = r.sort((x, y) => x.no - y.no); draw(); }, err),
       S.watch(b + '/pins', null, (r) => { pins = Object.fromEntries(r.map((p) => [p.no, p.pin])); draw(); }, err),
@@ -55,7 +57,7 @@ export async function teacher(S, meta) {
     const a = document.activeElement; if (!force && a && main.contains(a) && /INPUT|TEXTAREA/.test(a.tagName)) return;
     const cur = TABS.find((t) => t[0] === tab);
     frame({ role: 't', who: `${term.no}기 선생님`, tabs: TABS, tab: SUB[tab] ? 'all' : tab, title: SUB[tab] || (tab === 'today' ? dayText(day) : cur[2]), onTab: go, out });
-    ({ today: vToday, all: vAll, roster: vRoster, terms: vTerms, set: vSet }[tab] || (() => { main.innerHTML = soon(cur[1]); }))();
+    ({ today: vToday, all: vAll, roster: vRoster, terms: vTerms, set: vSet, jobs: econ.vJobs, pay: econ.vPay }[tab] || (() => { main.innerHTML = soon(cur[1]); }))();
   }
 
   function vToday() {
@@ -74,7 +76,7 @@ export async function teacher(S, meta) {
     };
   }
   function vAll() {
-    main.innerHTML = `<div class="card"><h2>우리 반 준비</h2><div class="menu"><button data-go="roster">명단과 QR</button><button data-go="terms">기수</button><button data-go="set">색상 테마</button><button id="bye">나가기</button></div></div><div class="card"><h2>곧 열리는 메뉴</h2><p class="mut" style="margin-top:8px">돈워리!, 도서관, 반올림픽, 명당!, 7942를 차례로 이어요.</p></div>`;
+    main.innerHTML = `<div class="card"><h2>우리 반 살림</h2><div class="menu"><button data-go="jobs">직업</button><button data-go="pay">월급</button></div></div><div class="card"><h2>우리 반 준비</h2><div class="menu"><button data-go="roster">명단과 QR</button><button data-go="terms">기수</button><button data-go="set">색상 테마</button><button id="bye">나가기</button></div></div><div class="card"><h2>곧 열리는 메뉴</h2><p class="mut" style="margin-top:8px">은행, 신용등급, 장터, 도서관, 반올림픽, 명당!, 7942를 차례로 이어요.</p></div>`;
     $$('[data-go]', main).forEach((b) => { b.onclick = () => go(b.dataset.go); }); $('#bye').onclick = out;
   }
   function vRoster() {
@@ -117,7 +119,7 @@ export async function teacher(S, meta) {
       try { await S.batch([[`terms/${T}/keys/${k.key}`, null], [`terms/${T}/keys/${key}`, { no: k.no }], [`terms/${T}/students/${k.no}`, { no: k.no, key }]]); toast('새 QR로 바꿨어요.'); card({ no: k.no, key }); } catch (e) { oops(e); }
     }
     if (r === 'del' && await ask(`${k.no}번을 명단에서 뺄까요?`, '전학 간 번호를 뺄 때 써요. QR을 못 쓰게 되고, 이미 남긴 기록은 지우지 않아요.', '빼기')) {
-      try { await S.batch([[`terms/${T}/keys/${k.key}`, null], [`terms/${T}/students/${k.no}`, null], [`terms/${T}/pins/${k.no}`, null], [`terms/${T}/tries/${k.no}`, null], ...(door ? [[`terms/${T}/doors/${door.id}`, { nums: kids.map((x) => x.no).filter((n) => n !== k.no) }]] : [])]); toast(`${k.no}번을 뺐어요.`); } catch (e) { oops(e); }
+      try { await S.batch([[`terms/${T}/keys/${k.key}`, null], [`terms/${T}/students/${k.no}`, null], [`terms/${T}/pins/${k.no}`, null], [`terms/${T}/tries/${k.no}`, null], ...econ.drop(k.no), ...(door ? [[`terms/${T}/doors/${door.id}`, { nums: kids.map((x) => x.no).filter((n) => n !== k.no) }]] : [])]); toast(`${k.no}번을 뺐어요.`); } catch (e) { oops(e); }
     }
   }
   function printAll() {

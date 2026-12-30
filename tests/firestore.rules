@@ -74,6 +74,18 @@ service cloud.firestore {
           && request.resource.data.pin is string
           && request.resource.data.pin.matches('^[0-9]{4}$');
       }
+      match /jobs/{id} {
+        allow read: if kid(t);
+      }
+      match /money/{id} {
+        allow get: if kid(t);
+      }
+      match /wallets/{no} {
+        allow get: if kid(t) && no == string(mine(t).no);
+      }
+      match /ledger/{id} {
+        allow read: if kid(t) && resource.data.no == mine(t).no;
+      }
       match /notices/{day} {
         allow get: if kid(t);
       }
